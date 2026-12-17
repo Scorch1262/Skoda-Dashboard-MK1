@@ -168,6 +168,41 @@ async function konfig(){
 
 function meldung(id, text, art){ $(id).textContent = text; $(id).className = 'msg ' + (art || ''); }
 
+let themen = [], themenHtml = '';
+
+async function mqttStand(formular){
+  const d = await api('api/mqtt'), k = d.konfig, z = d.zustand;
+  if (formular){   // nur beim Öffnen und Speichern, sonst würden Eingaben überschrieben
+    $('m-aktiv').checked = k.aktiv; $('m-retain').checked = k.retain;
+    $('m-host').value = k.host; $('m-port').value = k.port; $('m-benutzer').value = k.benutzer; $('m-basis').value = k.basis;
+    $('m-passwort').value = '';
+    $('m-passwort').placeholder = k.passwort_da ? 'gespeichert – leer lassen zum Behalten' : '';
+  }
+  const [text, art] = !k.aktiv ? ['aus', ''] : z.verbunden ? ['verbunden', 'ok'] : z.fehler ? [z.fehler, 'err'] : ['verbindet …', 'warn'];
+  $('m-status').textContent = text; $('m-status').className = 'badge ' + art;
+  themen = d.themen;
+  const html = themen.map((t, i) => `<tr class="${t.senden ? '' : 'ab'}"><td><label class="wahl"><input type="checkbox" data-nr="${i}" ${t.senden ? 'checked' : ''}>
+    <span>${esc(t.name)}<br><span class="sub">${esc(t.voll)}</span></span></label></td><td class="w">${esc(t.wert ?? '–')}</td></tr>`).join('');
+  if (html !== themenHtml) $('m-themen').innerHTML = themenHtml = html;
+}
+
+async function waehlen(namen, senden){
+  try { await api('api/mqtt/auswahl', {themen: namen, senden}); meldung('m-wahlmeldung', 'Gespeichert.', 'ok'); }
+  catch (e) { meldung('m-wahlmeldung', e.message, 'err'); themenHtml = ''; }
+  await mqttStand(false);
+}
+$('m-themen').onchange = e => waehlen([themen[+e.target.dataset.nr].thema], e.target.checked);
+$('m-alle').onclick = () => waehlen(themen.map(t => t.thema), true);
+$('m-keine').onclick = () => waehlen(themen.map(t => t.thema), false);
+$('m-speichern').onclick = async () => {
+  try {
+    await api('api/mqtt', {aktiv: $('m-aktiv').checked, retain: $('m-retain').checked, host: $('m-host').value,
+      port: Number($('m-port').value), benutzer: $('m-benutzer').value, passwort: $('m-passwort').value, basis: $('m-basis').value});
+    await mqttStand(true);
+    meldung('m-meldung', 'Gespeichert.', 'ok');
+  } catch (e) { meldung('m-meldung', e.message, 'err'); }
+};
+
 async function reiter(){
   try {
     if (tab === 'verlauf') await verlauf();
@@ -180,6 +215,7 @@ document.querySelectorAll('[data-tab]').forEach(k => k.onclick = () => {
   document.querySelectorAll('[data-tab]').forEach(e => e.classList.toggle('on', e === k));
   document.querySelectorAll('main > section').forEach(e => e.hidden = e.id !== tab);
   if (tab === 'einstellungen') konfig().catch(e => meldung('konfigmsg', e.message, 'err'));
+  if (tab === 'mqtt') mqttStand(true).catch(e => meldung('m-meldung', e.message, 'err'));
   reiter();
 });
 document.querySelectorAll('[data-tage]').forEach(k => k.onclick = () => {
@@ -205,4 +241,5 @@ $('speichern').onclick = async () => {
 
 laden();
 setInterval(laden, 5000);
+setInterval(() => { if (tab === 'mqtt') mqttStand(false).catch(() => {}); }, 3000);
 setInterval(() => { if (tab === 'verlauf') reiter(); }, 60000);

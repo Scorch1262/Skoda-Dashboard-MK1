@@ -24,6 +24,7 @@
     <button data-tab="uebersicht" class="on">Übersicht</button>
     <button data-tab="verlauf">Verlauf</button>
     <button data-tab="werte">Alle Werte</button>
+    <button data-tab="mqtt">MQTT</button>
     <button data-tab="einstellungen">Einstellungen</button>
   </nav>
   <div class="uhr" id="uhr"></div>
@@ -49,6 +50,26 @@
   <section id="werte" hidden>
     <input class="suche" id="suche" placeholder="Suchen …">
     <div class="panel"><h2>Antwort von Škoda</h2><div id="rohwerte"></div></div>
+  </section>
+  <section id="mqtt" hidden>
+    <div class="panel">
+      <h2>MQTT-Broker <span class="badge" id="m-status"></span></h2>
+      <p class="steps">Jeder Wert bekommt ein eigenes Thema. Das Dashboard empfängt keine Befehle. Die Verbindung zum Broker ist unverschlüsselt.</p>
+      <label class="haken"><input type="checkbox" id="m-aktiv"> Werte an den Broker senden</label>
+      <div class="f">
+        <label>Adresse des Brokers<input id="m-host" autocomplete="off" placeholder="IP-Adresse oder Name"></label>
+        <label>Port<input id="m-port" inputmode="numeric"></label>
+        <label>Benutzer (optional)<input id="m-benutzer" autocomplete="off"></label>
+        <label>Passwort (optional)<input id="m-passwort" type="password" autocomplete="new-password"></label>
+        <label>Basis-Thema (darf leer sein)<input id="m-basis" autocomplete="off"></label>
+      </div>
+      <label class="haken"><input type="checkbox" id="m-retain"> Letzten Wert beim Broker speichern (Retain)</label>
+      <div class="acts"><button class="btn pri" id="m-speichern">Speichern</button><span class="msg" id="m-meldung"></span></div>
+    </div>
+    <div class="panel"><h2>Werte auswählen</h2>
+      <p class="steps">Nur angehakte Werte werden gesendet. Die Auswahl wird sofort gespeichert. Die Parkposition ist anfangs abgewählt.</p>
+      <div class="acts"><button class="btn" id="m-alle">Alle auswählen</button><button class="btn" id="m-keine">Alle abwählen</button><span class="msg" id="m-wahlmeldung"></span></div>
+      <table class="tbl" id="m-themen"></table></div>
   </section>
   <section id="einstellungen" hidden>
     <div class="panel schmal">

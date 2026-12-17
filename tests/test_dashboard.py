@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -10,12 +11,15 @@ from pathlib import Path
 
 WURZEL = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(WURZEL))
+sys.path.insert(0, str(WURZEL / "tests"))
 
 from skoda import api, demo                                   # noqa: E402
 from skoda.abfrage import Abfrage, ladevorgaenge              # noqa: E402
 from skoda.ansicht import ansicht, zusammenfuehren            # noqa: E402
 from skoda.speicher import EingabeFehler, Speicher            # noqa: E402
 from skoda.web import Server, handler_bauen                   # noqa: E402
+from skoda.mqtt import Mqtt                                   # noqa: E402
+from fake_broker import FakeBroker                            # noqa: E402
 
 VIN = "TMBJJ7NX0RY000000"
 KEY = "test-schluessel-123"
@@ -174,7 +178,8 @@ class WebTest(unittest.TestCase):
         speicher = Speicher(self.ordner.name)
         speicher.aendern(VIN, KEY, 5)
         abfrage = Abfrage(speicher, holen=demo.holen)
-        self.server = Server(("127.0.0.1", 0), handler_bauen(WURZEL / "web", abfrage, False))
+        self.server = Server(("127.0.0.1", 0), handler_bauen(WURZEL / "web", abfrage, False,
+                                                        Mqtt(speicher, abfrage)))
         self.basis = starten(self.server)
         self.oeffner = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -191,7 +196,7 @@ class WebTest(unittest.TestCase):
             return e.code, e.read()
 
     def test_schluessel_bleibt_geheim(self):
-        for pfad in ("/api/konfig", "/api/data", "/api/werte", "/api/verlauf"):
+        for pfad in ("/api/konfig", "/api/data", "/api/werte", "/api/verlauf", "/api/mqtt"):
             code, inhalt = self.status(pfad)
             self.assertEqual(code, 200)
             self.assertNotIn(KEY.encode(), inhalt)
@@ -202,6 +207,77 @@ class WebTest(unittest.TestCase):
         self.assertEqual(self.status("/api/konfig", {"X-Skoda-Dashboard": "1"}, koerper)[0], 200)
         self.assertEqual(self.status("/api/data", {"Host": "boese.example.com"})[0], 403)
         self.assertEqual(self.status("/..%2Fapp.py")[0], 404)
+
+    def test_ipad_symbol(self):
+        seite = self.status("/")[1]
+        self.assertIn(b'rel="apple-touch-icon"', seite)
+        for name in ("apple-touch-icon.png", "apple-touch-icon-precomposed.png"):
+            code, bild = self.status("/" + name)
+            self.assertEqual((code, bild[1:4]), (200, b"PNG"))
+
+
+def warte(bedingung, sekunden=8):
+    ende = time.time() + sekunden
+    while time.time() < ende:
+        if bedingung():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+class MqttTest(unittest.TestCase):
+    def setUp(self):
+        self.ordner = tempfile.TemporaryDirectory()
+        speicher = Speicher(self.ordner.name)
+        speicher.aendern(VIN, KEY, 5)
+        self.abfrage = Abfrage(speicher, holen=demo.holen)
+        self.abfrage.einmal()
+        self.broker = FakeBroker("nutzer", "geheim")
+        self.mqtt = Mqtt(speicher, self.abfrage)
+        self.ein = {"aktiv": True, "host": "127.0.0.1", "port": self.broker.port, "benutzer": "nutzer",
+                    "passwort": "geheim", "basis": "skoda", "retain": True}
+
+    def tearDown(self):
+        self.mqtt.stopp()
+        self.broker.stop()
+        self.ordner.cleanup()
+
+    def test_senden_auswahl_und_ende(self):
+        self.mqtt.aendern(self.ein)
+        self.mqtt.start()
+        n = self.broker.nachrichten
+        self.assertTrue(warte(lambda: "abfrage/ok" in " ".join(n)))
+        self.assertEqual(n["skoda/akku/ladestand"], "62")
+        self.assertEqual(n["skoda/schloss/verriegelt"], "1")
+        self.assertEqual(n["skoda/status"], "online")
+        self.assertEqual(n["skoda/park/adresse"], "")          # anfangs abgewählt
+        self.mqtt.auswaehlen(["akku/ladestand"], False)
+        self.assertTrue(warte(lambda: n["skoda/akku/ladestand"] == ""))
+        self.mqtt.stopp()
+        self.assertTrue(warte(lambda: n["skoda/status"] == "offline"))
+
+    def test_ohne_basis_thema(self):
+        self.mqtt.aendern(dict(self.ein, basis=""))
+        self.mqtt.start()
+        self.assertTrue(warte(lambda: self.broker.nachrichten.get("akku/ladestand") == "62"))
+
+    def test_neues_basis_thema_raeumt_auf(self):
+        self.mqtt.aendern(self.ein)
+        self.mqtt.start()
+        n = self.broker.nachrichten
+        self.assertTrue(warte(lambda: "skoda/akku/ladestand" in n))
+        self.mqtt.aendern(dict(self.ein, basis="auto", passwort="geheim"))
+        self.assertTrue(warte(lambda: n.get("auto/akku/ladestand") == "62"))
+        self.assertEqual(n["skoda/akku/ladestand"], "")
+
+    def test_falsches_passwort_und_eingaben(self):
+        self.mqtt.aendern(dict(self.ein, passwort="falsch"))
+        self.mqtt.start()
+        self.assertTrue(warte(lambda: "Passwort" in self.mqtt.zustand["fehler"]))
+        for falsch in ({"port": 0}, {"port": True}, {"host": "mqtt://x"}, {"basis": "a/#"},
+                       {"host": "anderer", "passwort": ""}):
+            with self.assertRaises(EingabeFehler):
+                self.mqtt.aendern(dict(self.ein, **falsch))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Skoda-Dashboard-MK1
 
-Version **1.0.0** – zeigt die Daten eines Škoda (z. B. Epiq) auf einer Webseite im eigenen Netzwerk.
+Version **1.1.0** – zeigt die Daten eines Škoda (z. B. Epiq) auf einer Webseite im eigenen Netzwerk.
 Privates Projekt, kein Produkt von Škoda.
 
 ## Woher die Daten kommen
@@ -48,6 +48,25 @@ empfangenen Rohwerte. Was dein Auto wirklich liefert, hängt von Modell und gebu
 
 Das Programm **liest nur** und sendet keine Befehle ans Auto.
 
+## MQTT
+
+Reiter **MQTT**: Broker eintragen, Haken bei *Werte an den Broker senden*, speichern. Jeder Wert hat ein
+eigenes Thema, z. B. `skoda/akku/ladestand` oder `skoda/laden/leistung_kw`; Ja/Nein wird als `1`/`0` gesendet.
+
+- Pro Wert wählbar, ob er gesendet wird. Die Parkposition ist anfangs abgewählt.
+- Basis-Thema frei wählbar oder leer.
+- `<basis>/status` meldet `online` / `offline` (auch beim Absturz, per Last Will).
+- Geänderte Werte gehen sofort raus, alle zusätzlich jede Minute. Neue Werte vom Auto gibt es nur im Abfrageintervall.
+- `<basis>/abfrage/ok` ist `0`, wenn die letzte Abfrage bei Škoda fehlschlug.
+- Nur Senden, ohne TLS. Das Passwort steht unverschlüsselt in `daten/mqtt.json`.
+
+## iPad-Web-App
+
+Seite in Safari öffnen, dann *Teilen → Zum Home-Bildschirm*. Das eigene Symbol (Akkuring, Blitz, Auto)
+wird automatisch übernommen.
+
+![Symbol](web/icon-192.png)
+
 ## Abfragelimit
 
 Škoda erlaubt derzeit 20 Abfragen je Stunde und Fahrzeug, gemeinsam für alle Programme (auch evcc oder
@@ -70,3 +89,4 @@ Home Assistant). Standard ist eine Abfrage alle 5 Minuten. Bei Überschreitung w
 ![Übersicht](docs/screenshot-uebersicht.png)
 ![Verlauf](docs/screenshot-verlauf.png)
 ![Einstellungen](docs/screenshot-einstellungen.png)
+![MQTT](docs/screenshot-mqtt.png)

@@ -14,6 +14,7 @@ from pathlib import Path
 
 from skoda import APP_NAME, APP_VERSION, demo
 from skoda.abfrage import Abfrage
+from skoda.mqtt import Mqtt
 from skoda.speicher import Speicher
 from skoda.web import DATEIEN, Server, handler_bauen
 
@@ -51,13 +52,14 @@ def selbsttest():
     ssl.create_default_context()
     with tempfile.TemporaryDirectory() as ordner:
         abfrage = demo_abfrage(ordner)
-        server = Server(("127.0.0.1", 0), handler_bauen(ressource("web"), abfrage, True))
+        server = Server(("127.0.0.1", 0), handler_bauen(ressource("web"), abfrage, True,
+                                                        Mqtt(abfrage.speicher, abfrage)))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         basis = f"http://127.0.0.1:{server.server_address[1]}"
         # Ohne Systemproxy, sonst scheitert der Test auf manchen Firmenrechnern.
         oeffner = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         try:
-            for pfad in ["/", "/api/werte", "/api/verlauf", "/api/konfig", *(f"/{n}" for n in DATEIEN)]:
+            for pfad in ["/", "/api/werte", "/api/verlauf", "/api/konfig", "/api/mqtt", *(f"/{n}" for n in DATEIEN)]:
                 with oeffner.open(basis + pfad, timeout=10) as r:
                     assert r.status == 200, pfad
             with oeffner.open(basis + "/api/data", timeout=10) as r:
@@ -92,8 +94,9 @@ def main():
         else:
             ordner = Path(args.daten) if args.daten else programmordner() / "daten"
             abfrage = Abfrage(Speicher(ordner))
+        mqtt = Mqtt(abfrage.speicher, abfrage)
         try:
-            server = Server((args.host, args.port), handler_bauen(ressource("web"), abfrage, args.demo))
+            server = Server((args.host, args.port), handler_bauen(ressource("web"), abfrage, args.demo, mqtt))
         except OSError:
             print(f"\n[FEHLER] Port {args.port} ist belegt. Läuft das Dashboard schon?\n"
                   f"         Anderen Port wählen mit:  --port {args.port + 1}\n")
@@ -102,6 +105,8 @@ def main():
                     input("Eingabetaste zum Schließen …")
             return 1
         abfrage.start()
+        if not args.demo:
+            mqtt.start()
         adresse = f"http://127.0.0.1:{args.port}"
         print(f"\n  {APP_NAME} v{APP_VERSION}{'  (DEMO)' if args.demo else ''}\n"
               f"  Auf diesem PC:  {adresse}")
@@ -115,6 +120,7 @@ def main():
         except KeyboardInterrupt:
             pass
         finally:
+            mqtt.stopp()
             abfrage.stopp()
             server.server_close()
     return 0

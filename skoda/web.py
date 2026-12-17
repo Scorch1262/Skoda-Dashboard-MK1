@@ -36,7 +36,7 @@ def daten(abfrage, demo):
         }
 
 
-def handler_bauen(web_ordner, abfrage, demo):
+def handler_bauen(web_ordner, abfrage, demo, mqtt):
     web_ordner = Path(web_ordner)
     rechnername = socket.gethostname().lower()
 
@@ -106,6 +106,8 @@ def handler_bauen(web_ordner, abfrage, demo):
                 k = abfrage.speicher.konfig      # der Schlüssel wird nie ausgeliefert
                 return self.antwort({"vin": k["vin"], "schluessel_da": bool(k["schluessel"]),
                                      "intervall": k["intervall"], "intervalle": INTERVALLE})
+            if pfad == "/api/mqtt":
+                return self.antwort(mqtt.oeffentlich())
             return self.fehler("Nicht gefunden.", 404)
 
         def do_POST(self):
@@ -123,6 +125,15 @@ def handler_bauen(web_ordner, abfrage, demo):
                 return self.fehler("Ungültige Anfrage.")
             if self.path == "/api/aktualisieren":
                 return self.antwort({"meldung": abfrage.anfordern()})
+            if self.path in ("/api/mqtt", "/api/mqtt/auswahl"):
+                try:
+                    if self.path == "/api/mqtt":
+                        mqtt.aendern(d)
+                    else:
+                        mqtt.auswaehlen(d.get("themen"), d.get("senden"))
+                except EingabeFehler as exc:
+                    return self.fehler(str(exc))
+                return self.antwort({"ok": True})
             if self.path == "/api/konfig":
                 try:
                     andere = abfrage.speicher.aendern(d.get("vin"), d.get("schluessel"), d.get("intervall"))
